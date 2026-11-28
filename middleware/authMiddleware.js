@@ -4,6 +4,30 @@ const driverService = require('../services/DriverServices');
 const Driver = require('../models/Driver.Model');
 
 // ─────────────────────────────────────────
+// DEMO READ-ONLY GUARD
+// Demo accounts are identified by email suffix. Every demo user the
+// seed script creates ends in @acapshop.test, so we don't need a DB
+// field or a JWT claim — just check the authenticated subject.
+// ─────────────────────────────────────────
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const DEMO_EMAIL_SUFFIX = '@acapshop.test';
+
+function rejectDemoWrites(subject, req, res) {
+  const isDemo =
+    typeof subject?.email === 'string' &&
+    subject.email.endsWith(DEMO_EMAIL_SUFFIX);
+
+  if (isDemo && WRITE_METHODS.has(req.method)) {
+    res.status(403).json({
+      success: false,
+      message: 'Demo accounts are read-only. Data resets every 6 hours.',
+    });
+    return true; // caller must `return` — request already answered
+  }
+  return false;
+}
+
+// ─────────────────────────────────────────
 // ADMIN MIDDLEWARE
 // ─────────────────────────────────────────
 const verifyAdminToken = async (req, res, next) => {
@@ -26,6 +50,7 @@ const verifyAdminToken = async (req, res, next) => {
         }
 
         req.admin = response.data;
+        if (rejectDemoWrites(req.admin, req, res)) return;
         next();
 
     } catch (error) {
@@ -61,6 +86,7 @@ const verifyCustomerToken = async (req, res, next) => {
         }
 
         req.customer = response.data;
+        if (rejectDemoWrites(req.customer, req, res)) return;
         next();
 
     } catch (error) {
@@ -99,6 +125,7 @@ const verifyDriverToken = async (req, res, next) => {
         const driverData = response.data;
         
         req.driver = driverData;
+        if (rejectDemoWrites(req.driver, req, res)) return;
         req.user = {
             id: driverData._id || driverData.id,
             driverId: driverData.driverId,
@@ -143,6 +170,7 @@ const verifyAnyToken = async (req, res, next) => {
         if (adminResponse.success) {
             req.admin = adminResponse.data;
             req.userType = 'admin';
+            if (rejectDemoWrites(req.admin, req, res)) return;
             return next();
         }
 
@@ -150,6 +178,7 @@ const verifyAnyToken = async (req, res, next) => {
         if (customerResponse.success) {
             req.customer = customerResponse.data;
             req.userType = 'customer';
+            if (rejectDemoWrites(req.customer, req, res)) return;
             return next();
         }
 
